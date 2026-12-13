@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>菲涅尔衍射 · 交互模拟</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: #07070c;
+    color: #d8d8e8;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .app {
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    height: 100vh;
+    overflow: hidden;
+  }
+  /* ---------- 侧栏 ---------- */
+  .panel {
+    background: #0d0d16;
+    border-right: 1px solid #1b1b2b;
+    padding: 22px 20px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #26263c transparent;
+  }
+  .panel::-webkit-scrollbar { width: 6px; }
+  .panel::-webkit-scrollbar-thumb { background: #26263c; border-radius: 3px; }
+
+  .brand h1 {
+    font-size: 17px; font-weight: 600; margin: 0 0 5px;
+    letter-spacing: .5px;
+    background: linear-gradient(90deg, #6ec7ff, #b98bff);
+    -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .brand p {
+    font-size: 10px; color: #4e4e68; margin: 0 0 26px;
+    letter-spacing: 2px; text-transform: uppercase;
+  }
+  .ctrl { margin-bottom: 19px; }
+  .ctrl .head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 12px; color: #85859e; margin-bottom: 9px;
+  }
+  .ctrl .head b {
+    color: #6ec7ff; font-weight: 500;
+    font-variant-numeric: tabular-nums; font-size: 12px;
+  }
+  input[type=range] {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 3px; background: #22223a;
+    border-radius: 2px; outline: none; display: block;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: #6ec7ff; cursor: pointer;
+    box-shadow: 0 0 10px rgba(110,199,255,.55);
+    transition: transform .12s;
+  }
+  input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.15); }
+  input[type=range]::-moz-range-thumb {
+    width: 14px; height: 14px; border-radius: 50%;
+    background: #6ec7ff; cursor: pointer; border: none;
+    box-shadow: 0 0 10px rgba(110,199,255,.55);
+  }
+  select {
+    width: 100%; background: #15152a; color: #d8d8e8;
+    border: 1px solid #25253c; border-radius: 7px;
+    padding: 9px 10px; font-size: 13px; outline: none;
+    cursor: pointer; font-family: inherit;
+  }
+  select:focus { border-color: #3a6a92; }
+
+  .info {
+    margin-top: 26px; padding-top: 16px;
+    border-top: 1px solid #1b1b2b;
+    font-size: 11.5px; line-height: 2; color: #74748e;
+    font-variant-numeric: tabular-nums;
+  }
+  .info span.hl { color: #9a9ab8; }
+  .tag {
+    display: inline-block; margin-top: 6px; padding: 2px 8px;
+    border-radius: 4px; font-size: 10.5px; letter-spacing: .5px;
+    background: rgba(110,199,255,.12); color: #6ec7ff;
+  }
+  .tag.far { background: rgba(185,139,255,.12); color: #b98bff; }
+
+  /* ---------- 主区 ---------- */
+  .main {
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 16px; padding: 24px; overflow: auto;
+    background: radial-gradient(ellipse at 50% 40%, #0c0c18 0%, #07070c 70%);
+  }
+  .stack {
+    display: flex; flex-direction: column; gap: 14px;
+    width: min(560px, 100%);
+  }
+  .card {
+    border-radius: 10px; overflow: hidden;
+    border: 1px solid #1b1b2b;
+    box-shadow: 0 10px 40px rgba(0,0,0,.6);
+    background: #05050a;
+    line-height: 0;
+  }
+  .card canvas { width: 100%; height: auto; display: block; }
+  #view { aspect-ratio: 1 / 1; }
+  #profile { aspect-ratio: 512 / 150; }
+  .caption {
+    font-size: 11px; color: #4e4e68; letter-spacing: .8px;
+    text-align: center; line-height: 1.6;
+  }
+
+  @media (max-width: 900px) {
+    .app { grid-template-columns: 1fr; height: auto; overflow: visible; }
+    .panel { border-right: none; border-bottom: 1px solid #1b1b2b; }
+    .main { padding: 18px 12px 40px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="panel">
+    <div class="brand">
+      <h1>菲涅尔衍射</h1>
+      <p>Fresnel Diffraction</p>
+    </div>
+
+    <div class="ctrl">
+      <div class="head"><span>孔径类型</span></div>
+      <select id="apType">
+        <option value="circle">圆孔</option>
+        <option value="rect">矩形孔</option>
+        <option value="slit">单缝</option>
+        <option value="double">双缝</option>
+      </select>
+    </div>
+
+    <div class="ctrl" id="ctrlA">
+      <div class="head"><span id="labelA">直径 a</span><b id="valA">1.00 mm</b></div>
+      <input type="range" id="sizeA" min="0.05" max="8" step="0.05" value="1">
+    </div>
+
+    <div class="ctrl" id="ctrlB">
+      <div class="head"><span>高度 b</span><b id="valB">1.00 mm</b></div>
+      <input type="range" id="sizeB" min="0.05" max="8" step="0.05" value="1">
+    </div>
+
+    <div class="ctrl" id="ctrlD">
+      <div class="head"><span>缝间距 d</span><b id="valD">2.00 mm</b></div>
+      <input type="range" id="sepD" min="0.1" max="8" step="0.05" value="2">
+    </div>
+
+    <div class="ctrl">
+      <div class="head"><span>波长 λ</span><b id="valLam">532 nm</b></div>
+      <input type="range" id="lambda" min="400" max="800" step="1" value="532">
+    </div>
+
+    <div class="ctrl">
+      <div class="head"><span>传播距离 z</span><b id="valZ">1.00 m</b></div>
+      <input type="range" id="zSlider" min="0" max="1000" step="1" value="567">
+    </div>
+
+    <div class="ctrl">
+      <div class="head"><span>显示增益</span><b id="valGain">1000</b></div>
+      <input type="range" id="gain" min="0" max="100" step="1" value="75">
+    </div>
+
+    <div class="info" id="info"></div>
+  </aside>
+
+  <main class="main">
+    <div class="stack">
+      <div class="card"><canvas id="view" width="512" height="512"></canvas></div>
+      <div class="card"><canvas id="profile" width="512" height="150"></canvas></div>
+      <div class="caption">上：观察屏强度分布　·　下：过光轴的水平截面（对数标度）</div>
+    </div>
+  </main>
+</div>
+
+<script>
+"use strict";
+
+/* ============================================================
+   常量与全局缓存
+   ============================================================ */
+const N = 512;                 // 计算网格 512×512
+const NN = N * N;
+
+const viewCanvas = document.getElementById('view');
+const vctx = viewCanvas.getContext('2d');
+const profCanvas = document.getElementById('profile');
+const pctx = profCanvas.getContext('2d');
+
+const re = new Float64Array(NN);
+const im = new Float64Array(NN);
+const intensity = new Float32Array(NN);
+
+const rowRe = new Float64Array(N), rowIm = new Float64Array(N);
+const colRe = new Float64Array(N), colIm = new Float64Array(N);
+
+const imgData = vctx.createImageData(N, N);
+
+/* FFT 旋转因子表（长度 N） */
+const cosT = new Float64Array(N / 2);
+const sinT = new Float64Array(N / 2);
+for (let i = 0; i < N / 2; i++) {
+  const ang = 2 * Math.PI * i / N;
+  cosT[i] = Math.cos(ang);
+  sinT[i] = Math.sin(ang);
+}
+
+/* ============================================================
+   一维 FFT（基 2，原地）
+   ============================================================ */
+function fft1d(aRe, aIm, inverse) {
+  const n = N;
+
+  // 位反转重排
+  let j = 0;
+  for (let i = 1; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      let t = aRe[i]; aRe[i] = aRe[j]; aRe[j] = t;
+      t = aIm[i]; aIm[i] = aIm[j]; aIm[j] = t;
+    }
+  }
+
+  // 蝶形运算
+  for (let len = 2; len <= n; len <<= 1) {
+    const half = len >> 1;
+    const step = n / len;
+    for (let i = 0; i < n; i += len) {
+      let k = 0;
+      for (let m = 0; m < half; m++, k += step) {
+        const wr = cosT[k];
+        const wi = inverse ? sinT[k] : -sinT[k];
+        const p = i + m, q = p + half;
+        const xr = aRe[q] * wr - aIm[q] * wi;
+        const xi = aRe[q] * wi + aIm[q] * wr;
+        aRe[q] = aRe[p] - xr;
+        aIm[q] = aIm[p] - xi;
+        aRe[p] += xr;
+        aIm[p] += xi;
+      }
+    }
+  }
+}
+
+/* 二维 FFT（先行后列） */
+function fft2(inverse) {
+  for (let i = 0; i < N; i++) {
+    const off = i * N;
+    for (let j = 0; j < N; j++) { rowRe[j] = re[off + j]; rowIm[j] = im[off + j]; }
+    fft1d(rowRe, rowIm, inverse);
+    for (let j = 0; j < N; j++) { re[off + j] = rowRe[j]; im[off + j] = rowIm[j]; }
+  }
+  for (let j = 0; j < N; j++) {
+    for (let i = 0; i < N; i++) { colRe[i] = re[i * N + j]; colIm[i] = im[i * N + j]; }
+    fft1d(colRe, colIm, inverse);
+    for (let i = 0; i < N; i++) { re[i * N + j] = colRe[i]; im[i * N + j] = colIm[i]; }
+  }
+}
+
+/* ============================================================
+   孔径生成（2×2 超采样抗锯齿）
+   ============================================================ */
+function buildAperture(type, a, b, d, dx) {
+  const half = N / 2;
+  const SS = 2;
+  const inv = 1 / (SS * SS);
+  const ha = a / 2, hb = b / 2, hd = d / 2;
+
+  for (let i = 0; i < N; i++) {
+    const cx = (i - half) * dx;
+    for (let j = 0; j < N; j++) {
+      const cy = (j - half) * dx;
+      let cnt = 0;
+      for (let si = 0; si < SS; si++) {
+        const x = cx - 0.5 * dx + (si + 0.5) * dx / SS;
+        for (let sj = 0; sj < SS; sj++) {
+          const y = cy - 0.5 * dx + (sj + 0.5) * dx / SS;
+          let hit;
+          switch (type) {
+            case 'circle': hit = (x * x + y * y) <= ha * ha; break;
+            case 'rect':   hit = Math.abs(x) <= ha && Math.abs(y) <= hb; break;
+            case 'slit':   hit = Math.abs(x) <= ha; break;
+            case 'double': hit = Math.abs(Math.abs(x) - hd) <= ha; break;
+            default:       hit = false;
+          }
+          if (hit) cnt++;
+        }
+      }
+      re[i * N + j] = cnt * inv;
+      im[i * N + j] = 0;
+    }
+  }
+}
+
+/* ============================================================
+   菲涅尔传递函数（可分离：H = hx(fx) · hy(fy)）
+   ============================================================ */
+function applyTransfer(L, lambda, z) {
+  const hxr = new Float64Array(N), hxi = new Float64Array(N);
+  const hyr = new Float64Array(N), hyi = new Float64Array(N);
+  const c = Math.PI * lambda * z;
+
+  for (let i = 0; i < N; i++) {
+    const f = (i < N / 2 ? i : i - N) / L;
+    const ph = -c * f * f;
+    hxr[i] = Math.cos(ph); hxi[i] = Math.sin(ph);
+  }
+  for (let j = 0; j < N; j++) {
+    const f = (j < N / 2 ? j : j - N) / L;
+    const ph = -c * f * f;
+    hyr[j] = Math.cos(ph); hyi[j] = Math.sin(ph);
+  }
+
+  for (let i = 0; i < N; i++) {
+    const ar = hxr[i], ai = hxi[i];
+    const off = i * N;
+    for (let j = 0; j < N; j++) {
+      const br = hyr[j], bi = hyi[j];
+      const hr = ar * br - ai * bi;
+      const hi = ar * bi + ai * br;
+      const rr = re[off + j], ii = im[off + j];
+      re[off + j] = rr * hr - ii * hi;
+      im[off + j] = rr * hi + ii * hr;
+    }
+  }
+}
+
+/* ============================================================
+   色标：inferno
+   ============================================================ */
+const CMAP = (() => {
+  const stops = [
+    [0.00,   0,   0,   4],
+    [0.15,  27,  12,  65],
+    [0.30,  74,  12, 107],
+    [0.45, 120,  28, 109],
+    [0.60, 165,  44,  96],
+    [0.72, 207,  68,  70],
+    [0.82, 237, 105,  37],
+    [0.90, 251, 155,   6],
+    [0.96, 247, 209,  61],
+    [1.00, 252, 255, 164]
+  ];
+  const lut = new Uint8Array(256 * 3);
+  for (let i = 0; i < 256; i++) {
+    const t = i / 255;
+    let s = 0;
+    while (s < stops.length - 2 && t > stops[s + 1][0]) s++;
+    const [t0, r0, g0, b0] = stops[s];
+    const [t1, r1, g1, b1] = stops[s + 1];
+    const f = (t - t0) / (t1 - t0 || 1);
+    lut[i * 3]     = r0 + (r1 - r0) * f;
+    lut[i * 3 + 1] = g0 + (g1 - g0) * f;
+    lut[i * 3 + 2] = b0 + (b1 - b0) * f;
+  }
+  return lut;
+})();
+
+const LOG10 = Math.LN10;
+
+/* ============================================================
+   渲染
+   ============================================================ */
+function renderView(maxI, gain) {
+  const data = imgData.data;
+  const den = Math.log(1 + gain);
+  for (let k = 0; k < NN; k++) {
+    let v = intensity[k] / maxI;
+    v = Math.log(1 + gain * v) / den;
+    let idx = (v * 255) | 0;
+    if (idx < 0) idx = 0; else if (idx > 255) idx = 255;
+    const o = k << 2;
+    data[o]     = CMAP[idx * 3];
+    data[o + 1] = CMAP[idx * 3 + 1];
+    data[o + 2] = CMAP[idx * 3 + 2];
+    data[o + 3] = 255;
+  }
+  vctx.putImageData(imgData, 0, 0);
+}
+
+function renderProfile(maxI, gain, L) {
+  const W = profCanvas.width, H = profCanvas.height;
+  const padL = 8, padR = 8, padT = 10, padB = 10;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  pctx.clearRect(0, 0, W, H);
+  pctx.fillStyle = '#05050a';
+  pctx.fillRect(0, 0, W, H);
+
+  // 网格线
+  pctx.strokeStyle = '#16162a';
+  pctx.lineWidth = 1;
+  for (let g = 1; g < 5; g++) {
+    const y = padT + plotH * g / 5;
+    pctx.beginPath(); pctx.moveTo(padL, y); pctx.lineTo(W - padR, y); pctx.stroke();
+  }
+  for (let g = 1; g < 8; g++) {
+    const x = padL + plotW * g / 8;
+    pctx.beginPath(); pctx.moveTo(x, padT); pctx.lineTo(x, padT + plotH); pctx.stroke();
+  }
+
+  // 曲线
+  const row = N >> 1;
+  const den = Math.log(1 + gain);
+  pctx.beginPath();
+  pctx.strokeStyle = '#4ec9ff';
+  pctx.lineWidth = 1.4;
+  pctx.lineJoin = 'round';
+  for (let j = 0; j < N; j++) {
+    let v = intensity[row * N + j] / maxI;
+    v = Math.log(1 + gain * v) / den;
+    const x = padL + (j / (N - 1)) * plotW;
+    const y = padT + plotH * (1 - v);
+    if (j === 0) pctx.moveTo(x, y); else pctx.lineTo(x, y);
+  }
+  pctx.stroke();
+
+  // 填充
+  pctx.lineTo(W - padR, padT + plotH);
+  pctx.lineTo(padL, padT + plotH);
+  pctx.closePath();
+  pctx.fillStyle = 'rgba(78,201,255,0.07)';
+  pctx.fill();
+
+  // 光轴标注
+  pctx.fillStyle = '#3a3a55';
+  pctx.font = '10px -apple-system, sans-serif';
+  pctx.textAlign = 'left';
+  pctx.fillText('−' + (L * 500).toFixed(2) + ' mm', padL + 2, H - 1);
+  pctx.textAlign = 'right';
+  pctx.fillText('+' + (L * 500).toFixed(2) + ' mm', W - padR - 2, H - 1);
+  pctx.textAlign = 'center';
+  pctx.fillText('0', W / 2, H - 1);
+}
+
+/* ============================================================
+   主更新流程
+   ============================================================ */
+const $ = id => document.getElementById(id);
+
+function update() {
+  const type   = $('apType').value;
+  const lambda = parseFloat($('lambda').value) * 1e-9;
+  const zt     = parseFloat($('zSlider').value) / 1000;
+  const z      = Math.pow(10, -1.7 + zt * 3);
+  const a      = parseFloat($('sizeA').value) * 1e-3;
+  const b      = parseFloat($('sizeB').value) * 1e-3;
+  const d      = parseFloat($('sepD').value) * 1e-3;
+  const gainT  = parseFloat($('gain').value) / 100;
+  const gain   = Math.pow(10, gainT * 4);
+
+  // —— 标签 ——
+  $('valLam').textContent = (lambda * 1e9).toFixed(0) + ' nm';
+  $('valZ').textContent   = z < 1 ? (z * 100).toFixed(2) + ' cm' : z.toFixed(2) + ' m';
+  $('valA').textContent   = (a * 1e3).toFixed(2) + ' mm';
+  $('valB').textContent   = (b * 1e3).toFixed(2) + ' mm';
+  $('valD').textContent   = (d * 1e3).toFixed(2) + ' mm';
+  $('valGain').textContent = gain >= 100 ? gain.toFixed(0) : gain.toFixed(1);
+  $('labelA').textContent = type === 'circle' ? '直径 a' : (type === 'double' ? '缝宽 a' : '宽度 a');
+
+  // —— 视场尺寸 ——
+  let Dc;
+  if (type === 'rect')        Dc = Math.max(a, b);
+  else if (type === 'double') Dc = d + a;
+  else                        Dc = a;
+
+  const Lmin  = 1.15 * Math.sqrt(N * lambda * z);   // 采样条件
+  const L     = Math.max(Lmin, 2.5 * Dc);
+  const dx    = L / N;
+
+  // —— 计算 ——
+  buildAperture(type, a, b, d, dx);
+  fft2(false);
+  applyTransfer(L, lambda, z);
+  fft2(true);
+
+  let maxI = 0;
+  const norm = 1 / (N * N);
+  for (let k = 0; k < NN; k++) {
+    const rr = re[k] * norm, ii = im[k] * norm;
+    const v = rr * rr + ii * ii;
+    intensity[k] = v;
+    if (v > maxI) maxI = v;
+  }
+  if (maxI <= 0) maxI = 1;
+
+  // —— 渲染 ——
+  renderView(maxI, gain);
+  renderProfile(maxI, gain, L);
+
+  // —— 信息 ——
+  const Nf = Dc * Dc / (lambda * z);
+  const far = Nf < 1;
+  $('info').innerHTML =
+    '视场宽度 <span class="hl">' + (L * 1000).toFixed(2) + ' mm</span><br>' +
+    '像素尺寸 <span class="hl">' + (dx * 1e6).toFixed(1) + ' μm</span><br>' +
+    '孔径像素 <span class="hl">' + (Dc / dx).toFixed(0) + ' px</span><br>' +
+    '菲涅尔数 <span class="hl">N<sub>F</sub> = ' + Nf.toFixed(2) + '</span><br>' +
+    '<span class="tag ' + (far ? 'far' : '') + '">' +
+      (far ? '远场 · 夫琅禾费区' : '近场 · 菲涅尔区') + '</span>';
+}
+
+/* ============================================================
+   交互绑定
+   ============================================================ */
+function syncVisibility() {
+  const t = $('apType').value;
+  $('ctrlA').style.display = (t === 'circle' || t === 'rect' || t === 'slit' || t === 'double') ? '' : 'none';
+  $('ctrlB').style.display = (t === 'rect') ? '' : 'none';
+  $('ctrlD').style.display = (t === 'double') ? '' : 'none';
+}
+
+let pending = false;
+function schedule() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => {
+    pending = false;
+    update();
+  });
+}
+
+['apType', 'sizeA', 'sizeB', 'sepD', 'lambda', 'zSlider', 'gain'].forEach(id => {
+  const el = $(id);
+  el.addEventListener('input', () => {
+    if (id === 'apType') syncVisibility();
+    schedule();
+  });
+  el.addEventListener('change', () => {
+    if (id === 'apType') syncVisibility();
+    schedule();
+  });
+});
+
+/* 启动 */
+syncVisibility();
+schedule();
+</script>
+</body>
+</html>
